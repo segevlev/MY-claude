@@ -618,7 +618,7 @@ function step(i, cls, txt){ const el=$('st'+i); if(!el) return; el.className = c
 
 async function readPages(buf){
   if(typeof pdfjsLib === 'undefined') throw new Error('רכיב קריאת ה-PDF לא נטען. בדקו חיבור לאינטרנט ורעננו את הדף');
-  pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  pdfjsLib.GlobalWorkerOptions.workerSrc = window.PDF_WORKER_SRC || 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';   // the EXE serves a local copy
   const doc = await pdfjsLib.getDocument({ data: new Uint8Array(buf.slice(0)) }).promise;
   const pages = [];
   for(let p=1; p<=doc.numPages; p++){
@@ -1116,6 +1116,25 @@ function fitPaper(){
   paper.style.zoom = z < 1 ? z.toFixed(3) : '';
 }
 window.addEventListener('resize', fitPaper);
+
+/* headless entry point, used by the Windows EXE (exe/invoice-designer.js): PDF in, rendered document + checks out.
+   It runs the same steps as the buttons, so the result is identical to "PDF איכותי / הדפסה". */
+window.runHeadless = async (pdfBase64, opts = {}) => {
+  try{
+    if(opts.logo) await setLogo(opts.logo, false);
+    const bin = atob(pdfBase64), buf = new Uint8Array(bin.length);
+    for(let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+    pdfBuf = buf.buffer;
+    const pages = await readPages(pdfBuf);
+    let data;
+    try{ data = parseInvoice(pages); }catch(e){ return { ok:false, stage:'parse', error:e.message }; }
+    lastData = data; render(data); runChecks(data);
+    if(document.fonts && document.fonts.ready) await document.fonts.ready;
+    fitNumbers(); fitPage1();   // beforeprint does not fire when printing headless
+    const warnings = [...document.querySelectorAll('#checks li')].map(li => li.textContent.trim());
+    return { ok:true, warnings, data, account:(data.header.doc.account_code || '') };
+  }catch(e){ return { ok:false, stage:'render', error:(e && e.message) || String(e) }; }
+};
 
 /* test hook */
 window.__renderDemo = data => { lastData = data; render(data); runChecks(data); $('exportBox').hidden=false; };

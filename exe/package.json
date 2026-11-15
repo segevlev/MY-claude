@@ -1,0 +1,10 @@
+{
+  "name": "invoice-designer-exe",
+  "private": true,
+  "description": "Builds InvoiceDesigner.exe – see README.md",
+  "scripts": { "build": "bash build.sh" },
+  "devDependencies": {
+    "pdfjs-dist": "3.11.174",
+    "postject": "1.0.0-alpha.6"
+  }
+}
