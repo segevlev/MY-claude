@@ -36,6 +36,12 @@ It needs internet access, because pdf.js and html2pdf.js load from cdnjs.
    - **RTL text:** `#doc.exporting *{letter-spacing:.01px}` forces per-character rendering. Otherwise RTL text loses its spaces.
    - **Repeated header:** `paginateItems` splits the items table into page-sized tables, each with its own header and with page breaks between them. A group heading moves with the row after it. The table is restored after the export. The print dialog repeats `thead` natively.
 
+## Offline HTML package (package/)
+`package/build-zip.sh` builds `package/dist/InvoiceDesigner-HTML.zip`: the app as a folder that opens by double-click, with no internet, server or Python.
+- **Contents:** `index.html` is a copy of `app/index.html` with its CDN libraries pointed to `lib/` (pdf.js, pdf.js worker, html2pdf.js). It comes with a Hebrew `קרא אותי.txt`.
+- **Worker:** the pdf.js worker is loaded as a plain script, because a page opened from a file cannot start a Web Worker.
+- **Rebuild:** rebuild after any app change. `dist/` and `build/` are not committed.
+
 ## Windows EXE (exe/) – for a Priority procedure
 - **What it is:** `exe/invoice-designer.js` is a command-line converter: ERP PDF in, designed PDF out (`--in`, `--out`, `--status`, `--checks`, `--json`, `--log`, `--logo`, `--browser`, `--timeout`). The exit codes are 0 OK, 1 warnings, 2 args/input, 3 not an invoice, 4 render, 5 timeout, 6 no browser. `exe/README.md` (Hebrew) is for the Priority developer.
 - **How it works:**
