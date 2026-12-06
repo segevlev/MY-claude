@@ -40,6 +40,7 @@ It needs internet access, because pdf.js and html2pdf.js load from cdnjs.
 `package/build-zip.sh` builds `package/dist/InvoiceDesigner-HTML.zip`: the app as a folder that opens by double-click, with no internet, server or Python.
 - **Contents:** `index.html` is a copy of `app/index.html` with its CDN libraries pointed to `lib/` (pdf.js, pdf.js worker, html2pdf.js). It comes with a Hebrew `קרא אותי.txt`.
 - **Worker:** the pdf.js worker is loaded as a plain script, because a page opened from a file cannot start a Web Worker.
+- **Single file:** the script also builds `package/dist/InvoiceDesigner.html`, one self-contained file (about 2.4 MB) with the three libraries embedded, for sending as a single attachment.
 - **Rebuild:** rebuild after any app change. `dist/` and `build/` are not committed.
 
 ## Windows EXE (exe/) – for a Priority procedure

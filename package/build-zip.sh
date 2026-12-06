@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Builds package/dist/InvoiceDesigner-HTML.zip: the app as a folder that opens by double-click, offline.
+# Builds package/dist/InvoiceDesigner-HTML.zip (the app as a folder) and package/dist/InvoiceDesigner.html (one self-contained file).
+# Both open by double-click, offline.
 # app/index.html is copied with its two CDN libraries (pdf.js, html2pdf.js) replaced by local copies in lib/.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -20,6 +21,20 @@ sed -e 's#https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></s
 grep -q 'lib/pdf.min.js' "$OUT/index.html" && grep -q 'lib/html2pdf.bundle.min.js' "$OUT/index.html" && ! grep -q '<script src="https://' "$OUT/index.html" \
   || { echo "CDN references were not replaced – check app/index.html" >&2; exit 1; }
 
+# a single self-contained file as well: the same page with the three libraries embedded, nothing else needed
+python3 - "$OUT" dist/InvoiceDesigner.html <<'PY'
+import sys, pathlib
+out, single = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+html = (out / 'index.html').read_text(encoding='utf-8')
+for name in ['pdf.min.js', 'pdf.worker.min.js', 'html2pdf.bundle.min.js']:
+    js = (out / 'lib' / name).read_text(encoding='utf-8').replace('</script', '<\\/script')
+    tag = f'<script src="lib/{name}"></script>'
+    assert tag in html, tag
+    html = html.replace(tag, f'<script>/* {name} */\n{js}\n</script>')
+assert 'src="lib/' not in html
+single.write_text(html, encoding='utf-8')
+PY
+
 cp README.txt "$OUT/קרא אותי.txt"
 (cd dist && zip -q -r -9 InvoiceDesigner-HTML.zip InvoiceDesigner-HTML)
-ls -la dist "$OUT" "$OUT/lib"
+ls -la dist
