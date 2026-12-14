@@ -133,6 +133,8 @@ button,input{font-family:inherit}
 .sumt tr.quiet td{font-size:9pt;color:#55606f;background:#fff}
 .struct td{font-weight:bold;background:var(--soft);padding:6px 9px}
 .struct tr.grand td{background:#fbeccf}
+.idxt td,.idxt th{font-size:8.2pt;padding:5px 6px}
+.idxt tr.mine td{background:#fdf3e3;font-weight:bold;border-top:1.5px solid var(--amber);border-bottom:1.5px solid var(--amber)}
 .items{font-size:7.8pt;table-layout:fixed;width:100%}
 .items td{overflow-wrap:anywhere}
 .items th{overflow-wrap:normal;word-break:keep-all}
@@ -299,6 +301,13 @@ function parseInvoice(pages){
   // 1. normalise each raw item, 2. merge fragments that sit side by side on the same line
   const P = pages.map((pg, pi) => {
     const raw = pg.items.filter(i => i.str && i.str.trim() && !/^(שח|ש"ח|₪)$/.test(i.str.trim())).map(i => ({ s: fix(i.str, i.dir), x: i.x, y: i.y, w: i.w, r: i.x + i.w }));   // currency marks are dropped: they glue to the amounts next to them
+    // a minus written apart from its amount ("- שח" or a lone "-" just left of the number, as on credit rows) belongs to that amount
+    for(const m of raw.filter(i => /^(-\s*(שח|ש"ח|₪)?|(שח|ש"ח|₪)\s*-)$/.test(i.s.trim()))){
+      const n = raw.find(i => i !== m && Math.abs(i.y - m.y) < 1.6 && i.x - m.r > -3 && i.x - m.r < 8 && /^[\d,]+(\.\d+)?$/.test(i.s.trim()));
+      if(n){ n.s = '-' + n.s.trim(); m.drop = true; }
+      else if(/שח|₪/.test(m.s)) m.drop = true;
+    }
+    for(let k = raw.length - 1; k >= 0; k--) if(raw[k].drop) raw.splice(k, 1);
     raw.sort((a,b) => b.y - a.y || a.x - b.x);
     const lines = [];
     for(const it of raw){ const l = lines.find(L => Math.abs(L.y - it.y) < 1.6); if(l) l.items.push(it); else lines.push({ y: it.y, items: [it] }); }
@@ -310,7 +319,7 @@ function parseInvoice(pages){
         const gap = cur ? it.x - cur.r : 99, last = cur && cur.parts[cur.parts.length-1];
         const numSide = cur && HEB.test(last.s) && /^\d{2}(\.\d+)*$/.test(it.s);   // desc text never glues to the code column on its right
         const label = cur && (/:$/.test(it.s) || /:$/.test(last.s) || /^:/.test(it.s) || /^:/.test(last.s));
-        if(cur && gap > -2 && (gap < (numSide && !label ? 2.6 : 4.6) || (label && gap < 7))){ cur.parts.push(it); cur.r = Math.max(cur.r, it.r); }
+        if(cur && gap > -2 && (gap < (numSide ? 2.6 : 4.6) || (label && !numSide && gap < 7))){ cur.parts.push(it); cur.r = Math.max(cur.r, it.r); }
         else { cur = { parts:[it], x: it.x, r: it.r, y: it.y }; out.push(cur); }
       }
     }
@@ -398,7 +407,7 @@ function parseInvoice(pages){
     if(r.v.price === undefined){ if(!groups[r.code]) groups[r.code] = text; return; }
     let title = text, detail = '';
     if(dlt.length >= 3 || (dlt.length === 2 && text.length > 140)){ title = tidy(dlt[0]); detail = tidy(dlt.slice(1).join(' ')); }
-    items.push({ code:r.code, title, detail, unit:r.unit, cq:r.v.cq||0, cum:r.v.cum||0, pct:r.v.pct||0, cur:r.v.cur||0, prev:r.v.prev, price:r.v.price||0, total: r.v.total ?? (r.v.cum||0)*(r.v.price||0) });
+    items.push({ code:r.code, title, detail, unit:r.unit, cq:r.v.cq||0, cum:r.v.cum||0, pct:r.v.pct||0, cur:r.v.cur||0, prev:r.v.prev, cq_orig:r.v.cq_orig, price:r.v.price||0, total: r.v.total ?? (r.v.cum||0)*(r.v.price||0) });
   };
   let carry = null;
   for(const pg of P){
@@ -409,7 +418,7 @@ function parseInvoice(pages){
     const cols = [];
     for(const h of hdr){ const c = cols.find(c => h.x < c.r - 1 && h.r > c.x + 1); if(c){ c.x = Math.min(c.x,h.x); c.r = Math.max(c.r,h.r); c.t += ' ' + h.s; } else cols.push({ x:h.x, r:h.r, t:h.s }); }
     cols.forEach(c => c.c = (c.x + c.r)/2);
-    const role = t => /קודם/.test(t) ? 'prev' : /סעיף/.test(t) ? 'code' : /תי?אור/.test(t) ? 'desc' : /מחיר/.test(t) ? 'price' : /חוזה/.test(t) ? 'cq' : /מצטברת/.test(t) ? 'cum' : /תשלום/.test(t) ? 'pct' : /נוכחית/.test(t) ? 'cur' : /מצטבר|סה"כ/.test(t) ? 'total' : /יחידה/.test(t) ? 'unit' : null;
+    const role = t => /מקורית/.test(t) ? 'cq_orig' : /קודם/.test(t) ? 'prev' : /סעיף/.test(t) ? 'code' : /תי?אור/.test(t) ? 'desc' : /מחיר/.test(t) ? 'price' : /חוזה/.test(t) ? 'cq' : /מצטברת/.test(t) ? 'cum' : /תשלום/.test(t) ? 'pct' : /נוכחית/.test(t) ? 'cur' : /מצטבר|סה"כ/.test(t) ? 'total' : /יחידה/.test(t) ? 'unit' : null;
     cols.forEach(c => c.role = role(c.t));
     const C = Object.fromEntries(cols.filter(c => c.role).map(c => [c.role, c]));
     if(!C.code || !C.desc) continue;
@@ -423,7 +432,8 @@ function parseInvoice(pages){
     const isCode = i => i.x > Math.max(C.desc.c, C.code.x - 30) && /^\d+(\.\d+)*$/.test(i.s);
     const inDesc = i => isNum(i.s) ? i.c > descMin : i.r > descMin;
     const tops = [];
-    for(const i of body) if(isNum(i.s) && !inDesc(i) && !tops.some(t => Math.abs(t - i.y) < 2)) tops.push(i.y);
+    const colOf = i => numCols.reduce((x, c) => Math.abs(c.c - i.c) < Math.abs(x.c - i.c) ? c : x);
+    for(const i of body) if(isNum(i.s) && !inDesc(i) && colOf(i).role !== 'cq_orig' && !tops.some(t => Math.abs(t - i.y) < 2)) tops.push(i.y);
     tops.sort((a,b) => b - a);
     const bands = tops.map((t, k) => ({ top: t, bottom: k + 1 < tops.length ? tops[k+1] : -Infinity, code: '', desc: [], unit: '', v: {} }));
     const bandOf = y => bands.find(b => y <= b.top + 2 && y > b.bottom + 2);
@@ -452,11 +462,39 @@ function parseInvoice(pages){
     const amts = pg.filter(i => isNum(i.s) && i.x < anchor.x);
     const a0 = amts.find(i => Math.abs(i.y - anchor.y) < 3); const right = a0 ? a0.r : 0;
     const main = [], side = [];
+    const tidyLabel = t => tidy(t).replace(/([\u05D0-\u05EA])'([\u05D0-\u05EA])/g, '$1"$2').replace(/\s*\(\s*/g,' (').replace(/\s*\)/g,')').trim();
+    // newer format: three amount columns – "סכום נוכחי", "סכום מצטבר / קודם", "סכום מצטבר / נוכחי"
+    const heads = pg.filter(i => /^סכום (נוכחי|מצטבר)$/.test(i.s) && i.x < anchor.x && i.y > anchor.y && i.y < anchor.y + 40);
+    let cols3 = null, limit = Infinity;
+    if(heads.length >= 3){
+      cols3 = heads.map(h => {
+        const sub = pg.find(i => /^(קודם|נוכחי)$/.test(i.s) && Math.abs(i.c - h.c) < 25 && h.y - i.y > 4 && h.y - i.y < 14);
+        return { key: h.s === 'סכום נוכחי' ? 'cur' : sub && sub.s === 'קודם' ? 'prev' : 'cum', c: h.c };
+      });
+      limit = Math.max(...heads.map(h => h.r)) + 40;
+      const lines = [];
+      for(const a of amts.filter(a => a.c < limit && a.y <= anchor.y + 3).sort((p,q) => q.y - p.y)){
+        const l = lines.find(L => Math.abs(L.y - a.y) < 3); if(l) l.nums.push(a); else lines.push({ y: a.y, nums: [a] });
+      }
+      let lastY = anchor.y;
+      for(const l of lines){
+        if(lastY - l.y > 25) break;   // the table ends where the rows stop (the indexation table below uses the same columns)
+        const labs = pg.filter(i => HEB.test(i.s) && Math.abs(i.y - l.y) < 3 && i.x > limit).sort((p,q) => q.x - p.x);
+        if(!labs.length) continue;
+        lastY = l.y;
+        const v = {};
+        for(const a of l.nums) v[cols3.reduce((b, c) => Math.abs(c.c - a.c) < Math.abs(b.c - a.c) ? c : b).key] = num(a.s);
+        const label = tidyLabel(labs.map(x => x.s).join(' '));
+        const period = !v.cum && !v.prev && !!v.cur;   // this invoice's amounts only (payable, VAT)
+        main.push({ label, amount: period ? v.cur : (v.cum ?? v.cur ?? 0), cur3: v.cur, prev3: v.prev, cum3: v.cum, period });
+      }
+    }
     for(const a of amts.sort((p,q) => q.y - p.y)){
+      if(cols3 && a.c < limit) continue;
       const labs = pg.filter(i => HEB.test(i.s) && Math.abs(i.y - a.y) < 3 && i.x > a.r && !amts.some(o => o !== a && Math.abs(o.y - a.y) < 3 && o.x > a.r && o.x < i.x)).sort((p,q) => q.x - p.x);
       if(!labs.length) continue;
-      const label = tidy(labs.map(l => l.s).join(' ')).replace(/([\u05D0-\u05EA])'([\u05D0-\u05EA])/g, '$1"$2').replace(/\s*\(\s*/g,' (').replace(/\s*\)/g,')').trim();
-      (Math.abs(a.r - right) < 15 ? main : side).push({ label, amount: num(a.s) });
+      const label = tidyLabel(labs.map(l => l.s).join(' '));
+      (!cols3 && Math.abs(a.r - right) < 15 ? main : side).push({ label, amount: num(a.s) });
     }
     fin.payment_rows = main;
     const g = (arr, re) => (arr.find(r => re.test(r.label)) || {}).amount || 0;
@@ -487,6 +525,40 @@ function parseInvoice(pages){
       if(nums.length) idxCur = (idxCur || 0) + num(nums[0].s); }
   }
   fin.boq_cum = boqCum; fin.boq_cur = boqCur; fin.idx_cur = idxCur;
+  // the indexation table ("טבלת התייקרויות לחשבונות חלקיים"), row by row, for its own page at the end of the document
+  if(idxH){
+    const pg = P[idxH.p], isDate = t => /^\d{1,2}\/\d{2,4}$/.test(t);
+    const head = pg.filter(i => Math.abs(i.y - idxH.y) < 4 && HEB.test(i.s));
+    const KEYS = [['inv', /^חשבון$/], ['month', /^חודש ביצוע/], ['cum', /^סכום מצטבר/], ['base_amt', /להתייקרות/], ['idx_month', /^חודש מדד/], ['idx', /^מדד$/], ['pct', /אחוז/], ['cur', /שוטפת/]];
+    const cols = KEYS.map(([k, re]) => { const h = head.find(i => re.test(i.s)); return h && { k, c: h.c }; }).filter(Boolean);
+    if(cols.length >= 6){
+      const totalLine = pg.find(i => /סה"?'?כ כללי/.test(i.s) && i.y < idxH.y);
+      const endY = totalLine ? totalLine.y - 3 : -Infinity;
+      const lines = [];
+      for(const i of pg.filter(i => i.y < idxH.y - 3 && i.y >= endY).sort((a, b) => b.y - a.y)){
+        const l = lines.find(L => Math.abs(L.y - i.y) < 3); if(l) l.items.push(i); else lines.push({ y: i.y, items: [i] });
+      }
+      const colOf = i => cols.reduce((b, c) => Math.abs(c.c - i.c) < Math.abs(b.c - i.c) ? c : b).k;
+      const rows = [];
+      for(const l of lines){
+        const words = tidy(l.items.filter(i => HEB.test(i.s)).sort((a, b) => b.x - a.x).map(i => i.s).join(' ')).replace(/'/g, '"');
+        const vals = l.items.filter(i => !HEB.test(i.s) && (isNum(i.s) || isDate(i.s)));
+        if(/מדד בסיס/.test(words)){   // "מדד בסיס: <name> <month>, ערך בסיס: <value>"
+          const name = (words.match(/מדד בסיס:?\s*(.*?)(?:\s*,|\s+ערך|$)/) || [])[1] || '';
+          rows.push({ type: 'base', name: name.trim(), month: (vals.find(i => isDate(i.s)) || {}).s || '', base: num((vals.find(i => isNum(i.s)) || { s: '' }).s) || undefined });
+        } else if(/סה"?כ/.test(words)){
+          const r = { type: /כללי/.test(words) ? 'total' : 'subtotal', label: words.replace(/:$/, '').replace(/(\d+\.\d*?)0+(?=\D|$)/g, (x, a) => a.replace(/\.$/, '')), vals: {} };
+          for(const i of vals){ const k = colOf(i); if(k === 'inv' || k === 'month') r.base = num(i.s); else r.vals[k] = num(i.s); }
+          rows.push(r);
+        } else if(vals.some(i => colOf(i) === 'inv')){
+          const r = { type: 'row', vals: {} };
+          for(const i of vals) r.vals[colOf(i)] = isDate(i.s) ? i.s : num(i.s);
+          rows.push(r);
+        }
+      }
+      if(rows.some(r => r.type === 'row')) fin.idx_table = rows;
+    }
+  }
   // split one amount column into מצטבר נוכחי / מצטבר קודם / סכום לחשבון חלקי.
   // Rows are cumulative up to the first "קודם" row; that row is the previous cumulative total,
   // and rows after it (סה"כ לתשלום, מע"מ...) are amounts for this invoice.
@@ -498,11 +570,14 @@ function parseInvoice(pages){
     const pi = list.findIndex(r => /קודם/.test(r.label)), prevTotal = pi >= 0 ? list[pi].amount : undefined;
     const out = list.map((r, i) => {
       const label = /^מע"מ/.test(r.label) ? 'מע"מ' : r.label, o = { label, op: op(r.label) };
+      if(r.period){ o.cur = r.amount; return o; }   // three-column format: an amount of this invoice only
       if(pi >= 0 && i === pi) o.prev = r.amount;
       else if(pi >= 0 && i > pi) o.cur = r.amount;
       else {
         o.cum = r.amount;
-        o.cur = r.amount === 0 ? 0 : prevTotal === 0 ? r.amount : known(r, list);
+        const given = r.cur3 !== undefined && r.prev3 !== undefined && Math.abs(n(r.cur3) + n(r.prev3) - r.amount) < 0.02
+          && !(r.cur3 === 0 && r.prev3 === 0 && r.amount !== 0);   // the system's own split, when it adds up (0 + 0 ≠ cumulative means "not split")
+        o.cur = r.amount === 0 ? 0 : given ? r.cur3 : prevTotal === 0 ? r.amount : known(r, list);
         if(o.cur === undefined && pi >= 0 && i === pi - 1 && o.op === '=') o.cur = r.amount - prevTotal;   // the total right above "קודם" is what it is subtracted from
       }
       return o;
@@ -576,7 +651,10 @@ function parseInvoice(pages){
   if(fin.contract_scope) sinfo.scope = fin.contract_scope;
   if(fin.exec_pct) sinfo.exec_pct = fin.exec_pct;
   if(indexed){ const m = tidy(indexed).match(/^(.*?)\s*([\d.]+)\s*-\s*(\d{1,2}\/\d{2})$/);   // "מדד הבניה ש.קיץ 109.4000-7/11"
-    if(m){ sinfo.index = m[1]; sinfo.index_base = `${qty(parseFloat(m[2]), 4)} (${m[3]})`; } else sinfo.index = tidy(indexed); }
+    const m2 = !m && tidy(indexed).match(/^(.*?)[\s-]*(\d+\.\d+)$/);   // "מדד הבניה- 130.2000" (no base month)
+    if(m){ sinfo.index = m[1]; sinfo.index_base = `${qty(parseFloat(m[2]), 4)} (${m[3]})`; }
+    else if(m2){ sinfo.index = m2[1].trim(); sinfo.index_base = qty(parseFloat(m2[2]), 4); }
+    else sinfo.index = tidy(indexed); }
   if(base && !sinfo.index_base){ const bl = P[base.p].filter(i => Math.abs(i.y - base.y) < 3).sort((a,b) => b.x - a.x).map(i => i.s).join(' ');
     const m = bl.match(/ערך בסיס:?\s*([\d.]+)/) || bl.match(/([\d]+\.\d{4})/); if(m) sinfo.index_base = qty(parseFloat(m[1]), 4); }
   // index basket: every "מדד בסיס: <name> <month>, ערך בסיס: <value>" section of the indexation table, with its share –
@@ -653,7 +731,7 @@ const ITEM_COLS = [
   { h:'מספר פעילות',          w:9, cls:'code', v: it => esc(it.code) },
   { h:'תאור פעילות',          w:0,   cls:'',     v: it => T(it.title) + (it.detail ? `<span class="sm">${T(it.detail)}</span>` : '') },
   { h:"יח' מידה",            w:4,   cls:'c',    v: it => esc(it.unit) },
-  { h:'כמות חוזה מקורית',    w:5.6, cls:'num',  v: () => '' },
+  { h:'כמות חוזה מקורית',    w:5.6, cls:'num',  v: it => it.cq_orig === undefined ? '' : qty(it.cq_orig, 2) },   // when the PDF has the column
   { h:'כמות חוזה מעודכנת',   w:5.6, cls:'num',  v: it => qty(it.cq, 2) },
   { h:'כמות מצטברת קודמת',   w:5.6, cls:'num',  v: it => it.prev === undefined ? '' : qty(it.prev) },
   { h:'כמות נוכחית',         w:5.6, cls:'num',  v: it => qty(it.cur) },
@@ -899,6 +977,30 @@ function buildSummary(s){
   <div class="small" style="text-align:center">+ הוספה &nbsp;·&nbsp; − הפחתה &nbsp;·&nbsp; = סיכום ביניים</div></div>`;
 }
 
+/* indexation table (טבלת התייקרויות לחשבונות חלקיים), as in the invoice: one row per partial invoice, per base index */
+function buildIdxTable(rows, d){
+  if(!rows || !rows.length) return '';
+  const cell = (v, f) => v === undefined || v === '' ? '' : f(v);
+  const m = v => cell(v, money), ix = v => cell(v, x => L(qty(x, 4))), pc = v => cell(v, x => L(qty(x, 2) + '%')), t = v => cell(v, x => L(String(x)));
+  const body = rows.map(r => {
+    if(r.type === 'base') return `<tr class="s2"><td colspan="8">מדד בסיס: ${esc(r.name)}${r.month ? ` (${L(r.month)})` : ''}${r.base !== undefined ? ` · ערך בסיס ${L(qty(r.base, 4))}` : ''}</td></tr>`;
+    const v = r.vals;
+    if(r.type !== 'row') return `<tr class="${r.type === 'total' ? 'tot' : 't2'}"><td colspan="2">${esc(r.label)}${r.base !== undefined ? ` ${L(qty(r.base, 4))}` : ''}</td>
+      <td class="num">${m(v.cum)}</td><td class="num">${m(v.base_amt)}</td><td></td><td></td><td></td><td class="num">${m(v.cur)}</td></tr>`;
+    const mine = String(v.inv) === String(d.seq);
+    return `<tr${mine ? ' class="mine"' : ''}><td class="c">${t(v.inv)}</td><td class="c">${t(v.month)}</td><td class="num">${m(v.cum)}</td><td class="num">${m(v.base_amt)}</td>
+      <td class="c">${t(v.idx_month)}</td><td class="num">${ix(v.idx)}</td><td class="num">${pc(v.pct)}</td><td class="num">${m(v.cur)}</td></tr>`;
+  }).join('');
+  return `<div class="html2pdf__page-break"></div>
+  <div class="mini"><b>טבלת התייקרויות לחשבונות חלקיים</b><span>חשבון ${L(d.account_code)} | חוזה ${L(d.contract_code)} | חודש ביצוע ${L(d.month)}</span></div>
+  <table class="grid items idxt">
+    <colgroup><col style="width:7%"><col style="width:10%"><col style="width:16%"><col style="width:16%"><col style="width:10%"><col style="width:11%"><col style="width:11%"><col style="width:19%"></colgroup>
+    <thead><tr><th>חשבון</th><th>חודש ביצוע</th><th>סכום מצטבר (₪)</th><th>הסכום להתייקרות (₪)</th><th>חודש מדד</th><th>מדד</th><th>% התייקרות</th><th>התייקרות שוטפת (₪)</th></tr></thead>
+    <tbody>${body}</tbody>
+  </table>
+  <div class="small">השורה המודגשת היא החשבון הנוכחי (מספר ${esc(d.seq)}).</div>`;
+}
+
 function render({ header, fin, items }){
   const c = header.company||{}, d = header.doc||{}, k = header.contractor||{};
   const { rows, grand, structures } = buildItems(items, fin.groups||{});
@@ -953,7 +1055,8 @@ function render({ header, fin, items }){
       <tr class="ihead"><th colspan="${ITEM_COLS.length}"><div class="mini"><b>פירוט סעיפי החשבון</b><span>חשבון ${L(d.account_code)} | חוזה ${L(d.contract_code)} | חודש ביצוע ${L(d.month)}</span></div></th></tr>
       <tr>${ITEM_COLS.map(c => `<th${c.w ? ` style="width:${c.w}%"` : ''}>${c.h}</th>`).join('')}</tr></thead>
     <tbody>${rows}</tbody>
-  </table>`;
+  </table>
+  ${buildIdxTable(fin.idx_table, d)}`;
   $('doc').contentEditable = 'true';
   $('empty').hidden = true; $('paper').hidden = false;
   $('paper').style.zoom = ''; fitNumbers(); fitPage1(); fitPaper();
@@ -970,7 +1073,7 @@ function runChecks({ header, fin, items }){
   if(n(fin.grand_total) && !near(grand, n(fin.grand_total), 0.5)) w.push(`סכום הסעיפים (${money(grand)}) שונה מ"מחיר כולל" במסמך (${money(fin.grand_total)}). ייתכן שסעיף לא נקרא.`);
   if(n(fin.item_count) && items.length !== Math.round(n(fin.item_count))) w.push(`נקראו ${items.length} סעיפים מתוך ${Math.round(n(fin.item_count))} שזוהו במסמך.`);
   const rows = fin.payment_rows||[];
-  if(rows.length && n(fin.cumulative)){
+  if(rows.length && n(fin.cumulative) && rows.some(r => /קודם/.test(r.label))){   // the single-column format's payment math
     const ded = rows.filter(r=>n(r.amount)<0).reduce((s,r)=>s+n(r.amount),0);
     const prev = rows.filter(r=>/קודם/.test(r.label)).reduce((s,r)=>s+Math.abs(n(r.amount)),0);
     const exp = (n(fin.total_this) || n(fin.cumulative)) + ded - prev;   // סה"כ חשבון זה already includes indexation
@@ -1023,7 +1126,7 @@ $('pr').onclick = () => {
 function paginateItems(el){
   const tbl = el.querySelector('table.items'); if(!tbl || !tbl.tHead || !tbl.tBodies[0]) return () => {};
   const pageH = el.offsetWidth / 186 * 271 - 8;   // A4 content box (210×297 mm minus the 12/12/12/14 mm margins) in CSS px, minus slack
-  const brk = [...el.querySelectorAll('.html2pdf__page-break')].pop();   // the items section starts on a new page
+  let brk = tbl.previousElementSibling; while(brk && !brk.classList.contains('html2pdf__page-break')) brk = brk.previousElementSibling;   // the items section starts on a new page
   const top0 = brk ? brk.getBoundingClientRect().bottom : el.getBoundingClientRect().top;
   const headH = tbl.tHead.getBoundingClientRect().height, hOf = r => r.getBoundingClientRect().height;
   const chunks = [[]];

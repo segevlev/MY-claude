@@ -35,7 +35,8 @@ else {
   ok(/פירוט סעיפי החשבון/.test(t) && /ריכוז לפי מבנה/.test(t), 'the PDF has the structures summary and the items table');
   ok(!/invoice_PC/.test(t), 'no browser header in the PDF');
   const pages = (execFileSync('pdfinfo', [out], { encoding: 'utf8' }).match(/Pages:\s+(\d+)/) || [])[1];
-  ok(pages === '3', `3 pages: page 1, structures, items (got ${pages})`);
+  ok(pages === '4', `4 pages: page 1, structures, items, indexation table (got ${pages})`);
+  ok(/טבלת התייקרויות לחשבונות חלקיים/.test(t) && /13,125\.48[\s\S]*סה"כ כללי|סה"כ כללי[\s\S]*13,125\.48/.test(t), 'the indexation table is on the last page, with its total');
 }
 
 console.log('errors');

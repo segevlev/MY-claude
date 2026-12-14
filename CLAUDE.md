@@ -36,6 +36,19 @@ It needs internet access, because pdf.js and html2pdf.js load from cdnjs.
    - **RTL text:** `#doc.exporting *{letter-spacing:.01px}` forces per-character rendering. Otherwise RTL text loses its spaces.
    - **Repeated header:** `paginateItems` splits the items table into page-sized tables, each with its own header and with page breaks between them. A group heading moves with the row after it. The table is restored after the export. The print dialog repeats `thead` natively.
 
+## Two invoice formats
+The ERP exports two layouts, and both are supported.
+- **Items table (newer format):** it adds "כמות חוזה מקורית" (role `cq_orig`) and "מצטבר קודם" (`prev`), and activity codes may end in 3 digits.
+  - The original qty is vertically centred in tall rows, so it never starts a row band.
+  - Credit rows write the minus apart from the amount ("- שח" or a lone "-"). It is attached to the amount, and the token is dropped.
+  - A "label:" never merges with an activity code next to it.
+- **Payment page (newer format):** it has three columns ("סכום נוכחי", "סכום מצטבר קודם", "סכום מצטבר נוכחי"), found by their headers (`cols3`). Each row carries `cur3/prev3/cum3`, and a row with only a current amount (payable, VAT) is a `period` row.
+  - The system's split is used only where it adds up. 0 + 0 against a non-zero cumulative means "not split", so the solver fills it, for example indexation from `idx_cur`.
+  - The old "מצטבר פחות קיזוזים וחשבון קודם" check runs only for the single-column format, the one with a "קודם" row.
+- **Indexation table:** `fin.idx_table` holds the rows of "טבלת התייקרויות לחשבונות חלקיים":
+  - `base` (מדד בסיס …), `row` (one per invoice: חשבון, חודש ביצוע, סכום מצטבר, הסכום להתייקרות, חודש מדד, מדד, אחוז, התייקרות שוטפת), `subtotal` (סה"כ לערך בסיס) and `total` (סה"כ כללי);
+  - `buildIdxTable` renders it on its own last page, with this invoice's row highlighted.
+
 ## Offline HTML package (package/)
 `package/build-zip.sh` builds `package/dist/InvoiceDesigner-HTML.zip`: the app as a folder that opens by double-click, with no internet, server or Python.
 - **Contents:** `index.html` is a copy of `app/index.html` with its CDN libraries pointed to `lib/` (pdf.js, pdf.js worker, html2pdf.js). It comes with a Hebrew `קרא אותי.txt`.
